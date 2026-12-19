@@ -134,8 +134,10 @@ inline std::shared_ptr<const gko::AbstractMultiVector> as_const_vector(
         PYGKO_TRY_DENSE_CONST_VIEW);
 #undef PYGKO_TRY_DENSE_CONST_VIEW
     if (!res) {
-        throw py::type_error(std::string(name) +
-                             " must be a dense matrix or a (multi-)vector");
+        throw py::type_error(
+            std::string(name) +
+            " must be a dense matrix or a (multi-)vector; since Ginkgo 2.0 "
+            "sparse matrix products use A.multiply(B)");
     }
     return res;
 }
@@ -161,8 +163,10 @@ inline std::shared_ptr<gko::AbstractMultiVector> as_vector(
     PYGKO_INSTANTIATE_FOR_EACH_NON_COMPLEX_VALUE_TYPE(PYGKO_TRY_DENSE_VIEW);
 #undef PYGKO_TRY_DENSE_VIEW
     if (!res) {
-        throw py::type_error(std::string(name) +
-                             " must be a dense matrix or a (multi-)vector");
+        throw py::type_error(
+            std::string(name) +
+            " must be a dense matrix or a (multi-)vector; since Ginkgo 2.0 "
+            "sparse matrix products use A.multiply(B)");
     }
     return res;
 }

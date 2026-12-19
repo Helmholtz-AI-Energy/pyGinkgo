@@ -23,10 +23,8 @@ class TestFactorizationBinding:
         lower = factorization.get_lower_factor()
         upper = factorization.get_upper_factor()
 
-        mul_res = pGB.matrix.dense_float(
-            self.ref, np.zeros((3, 3), dtype=np.float32)
-        ).convert_to_csr()
-        lower.apply(upper, mul_res)
+        # Ginkgo 2.0: sparse products use multiply instead of apply
+        mul_res = lower.multiply(upper)
 
         # lower @ upper == dense
         verify_dense_vec(

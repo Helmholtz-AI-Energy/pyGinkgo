@@ -313,6 +313,15 @@ void init_dense(py::module_ &module_matrix, const std::string typestr)
             py::arg("alpha"), py::arg("b"),
             "Subtracts `b` scaled by `alpha` from the matrix (aka: BLAS axpy).")
         .def(
+            "multiply",
+            [](const gko::matrix::Dense<ValueType> &m,
+               std::shared_ptr<gko::matrix::Dense<ValueType>> other) {
+                return gko::share(m.multiply(other));
+            },
+            py::arg("other"),
+            "Computes the dense matrix product self @ other and returns it as "
+            "a new dense matrix.")
+        .def(
             "as_multivector",
             [](gko::matrix::Dense<ValueType> &m) {
                 return gko::share(m.as_multivector_view());
