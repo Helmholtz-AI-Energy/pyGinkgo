@@ -19,17 +19,18 @@ namespace py = pybind11;
 #include <ginkgo/core/distributed/matrix.hpp>
 #include <ginkgo/core/distributed/partition.hpp>
 #include <ginkgo/core/distributed/vector.hpp>
-#include <ginkgo/core/matrix/dense.hpp>
+#include <ginkgo/core/matrix/multivector.hpp>
 
 #include <mpi.h>
 
-namespace dist = gko::experimental::distributed;
-namespace mpi = gko::experimental::mpi;
+// Ginkgo 2.0 moved distributed/mpi out of the experimental namespace
+namespace dist = gko::distributed;
+namespace mpi = gko::mpi;
 
 using LIT = gko::int32;  // local index type
 using GIT = gko::int32;  // global index type (int32: matches manapy ls_compute
                          // triplets; caps global DOFs at ~2.1e9, fine here)
-using PartT = dist::Partition<LIT, GIT>;
+using PartT = dist::partition<LIT, GIT>;
 
 static mpi::communicator comm_from_fortran(long fortran_handle)
 {
@@ -84,7 +85,7 @@ static void validate_global_indices(const gko::array<IndexType> &indices,
                                     const char *name,
                                     gko::size_type global_size)
 {
-    auto host = indices.get_executor()->get_master();
+    auto host = indices.get_executor()->get_host();
     gko::array<IndexType> host_indices(host, indices);
     const auto *data = host_indices.get_const_data();
     for (gko::size_type i = 0; i < host_indices.get_size(); ++i) {
@@ -205,7 +206,7 @@ static gko::array<T> array_on_exec(std::shared_ptr<const gko::Executor> exec,
     py::array_t<T, py::array::c_style | py::array::forcecast> arr(obj);
     auto info = checked_1d(arr, name);
     auto n = static_cast<gko::size_type>(info.shape[0]);
-    auto host = exec->get_master();
+    auto host = exec->get_host();
     gko::array<T> host_arr(host, n);
     std::copy_n(static_cast<const T *>(info.ptr), n, host_arr.get_data());
     return gko::array<T>{exec, host_arr};
@@ -277,7 +278,7 @@ static std::shared_ptr<gko::LinOp> build_matrix(
 }
 
 template <typename ValueType>
-static std::shared_ptr<gko::LinOp> build_vector(
+static std::shared_ptr<gko::AbstractMultiVector> build_vector(
     std::shared_ptr<gko::Executor> exec, long comm_handle,
     std::shared_ptr<PartT> partition, py::object rows, py::object vals,
     gko::size_type global_size)
@@ -308,7 +309,8 @@ static std::shared_ptr<gko::LinOp> build_vector(
 }
 
 template <typename ValueType>
-static py::array_t<ValueType> vector_local(std::shared_ptr<gko::LinOp> v)
+static py::array_t<ValueType> vector_local(
+    std::shared_ptr<gko::AbstractMultiVector> v)
 {
     auto vec = std::dynamic_pointer_cast<dist::Vector<ValueType>>(v);
     if (!vec) {
@@ -316,7 +318,7 @@ static py::array_t<ValueType> vector_local(std::shared_ptr<gko::LinOp> v)
             "vector_local: object is not a distributed vector of the requested "
             "value type");
     }
-    auto host = vec->get_executor()->get_master();
+    auto host = vec->get_executor()->get_host();
     auto local = vec->get_local_vector();
     auto host_local = gko::clone(host, local);
     const auto nrows = static_cast<py::ssize_t>(host_local->get_size()[0]);
@@ -349,7 +351,8 @@ static py::array_t<ValueType> vector_local(std::shared_ptr<gko::LinOp> v)
 // its entries are already in Ginkgo's processor-local ordering. Lets callers
 // reuse a single vector across solves instead of rebuilding it each time.
 template <typename ValueType>
-static void vector_set_local(std::shared_ptr<gko::LinOp> v, py::object vals)
+static void vector_set_local(std::shared_ptr<gko::AbstractMultiVector> v,
+                             py::object vals)
 {
     auto vec = std::dynamic_pointer_cast<dist::Vector<ValueType>>(v);
     if (!vec) {
@@ -359,8 +362,8 @@ static void vector_set_local(std::shared_ptr<gko::LinOp> v, py::object vals)
     }
     // The local part is owned by the vector; we only overwrite its values
     // (no resize), so const_cast on the buffer is safe here.
-    auto *local =
-        const_cast<gko::matrix::Dense<ValueType> *>(vec->get_local_vector());
+    auto *local = const_cast<gko::matrix::MultiVector<ValueType> *>(
+        vec->get_local_vector());
     const auto nrows = local->get_size()[0];
     const auto ncols = local->get_size()[1];
     if (ncols != 1) {
@@ -386,7 +389,8 @@ static void vector_set_local(std::shared_ptr<gko::LinOp> v, py::object vals)
 // part, so Python can wrap it zero-copy (CuPy / numba) without a device->host
 // copy. The buffer stays valid as long as the source vector is alive.
 template <typename ValueType>
-static py::tuple vector_local_device_info(std::shared_ptr<gko::LinOp> v)
+static py::tuple vector_local_device_info(
+    std::shared_ptr<gko::AbstractMultiVector> v)
 {
     auto vec = std::dynamic_pointer_cast<dist::Vector<ValueType>>(v);
     if (!vec) {

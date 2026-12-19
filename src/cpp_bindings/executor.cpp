@@ -24,7 +24,14 @@ void add_executor_classes(py::module_ &root_module)
                std::shared_ptr<gko::OmpExecutor>>(root_module, "OmpExecutor")
         .def(py::init([]() { return gko::OmpExecutor::create(); }));
 
-    py::class_<gko::ReferenceExecutor, gko::OmpExecutor,
+    // Ginkgo 2.0: ReferenceExecutor no longer derives from OmpExecutor
+    py::class_<
+        gko::detail::ExecutorBase<gko::ReferenceExecutor>, gko::Executor,
+        std::shared_ptr<gko::detail::ExecutorBase<gko::ReferenceExecutor>>>(
+        root_module, "ReferenceExecutorBase");
+
+    py::class_<gko::ReferenceExecutor,
+               gko::detail::ExecutorBase<gko::ReferenceExecutor>,
                std::shared_ptr<gko::ReferenceExecutor>>(root_module,
                                                         "ReferenceExecutor")
         .def(py::init([]() { return gko::ReferenceExecutor::create(); }));
@@ -37,10 +44,10 @@ void add_executor_classes(py::module_ &root_module)
 
     py::class_<gko::CudaExecutor, gko::detail::ExecutorBase<gko::CudaExecutor>,
                std::shared_ptr<gko::CudaExecutor>>(root_module, "CudaExecutor")
-        .def(py::init([](int dev_id, std::shared_ptr<gko::Executor> master,
+        .def(py::init([](int dev_id, std::shared_ptr<gko::Executor> host,
                          std::shared_ptr<gko::CudaAllocatorBase> alloc,
                          std::shared_ptr<gko::cuda_stream> stream) {
-                 return gko::CudaExecutor::create(dev_id, master, alloc,
+                 return gko::CudaExecutor::create(dev_id, host, alloc,
                                                   stream->get());
              }),
              // The first two are the deviation from the original library
@@ -57,11 +64,14 @@ void add_executor_classes(py::module_ &root_module)
              "    allocator: CudaAllocator()\n"
              "    stream: cuda_stream()")
         .def_property_readonly(
+            "host",
+            [](std::shared_ptr<gko::CudaExecutor> self)
+                -> std::shared_ptr<gko::Executor> { return self->get_host(); })
+        // deprecated alias, Ginkgo 2.0 renamed get_master() to get_host()
+        .def_property_readonly(
             "master",
             [](std::shared_ptr<gko::CudaExecutor> self)
-                -> std::shared_ptr<gko::Executor>
-            // Hopefully there would be no problems with converting val to lval
-            { return self->get_master(); })
+                -> std::shared_ptr<gko::Executor> { return self->get_host(); })
         .def_property_readonly("device_id", &gko::CudaExecutor::get_device_id)
         .def_static("get_num_devices", &gko::CudaExecutor::get_num_devices);
 #endif
@@ -72,10 +82,10 @@ void add_executor_classes(py::module_ &root_module)
 
     py::class_<gko::HipExecutor, gko::detail::ExecutorBase<gko::HipExecutor>,
                std::shared_ptr<gko::HipExecutor>>(root_module, "HipExecutor")
-        .def(py::init([](int dev_id, std::shared_ptr<gko::Executor> master,
+        .def(py::init([](int dev_id, std::shared_ptr<gko::Executor> host,
                          std::shared_ptr<gko::HipAllocatorBase> alloc,
                          std::shared_ptr<gko::hip_stream> stream) {
-                 return gko::HipExecutor::create(dev_id, master, alloc,
+                 return gko::HipExecutor::create(dev_id, host, alloc,
                                                  stream->get());
              }),
              // The first two are the deviation from the original library
@@ -92,48 +102,60 @@ void add_executor_classes(py::module_ &root_module)
              "    allocator: HipAllocator()\n"
              "    stream: hip_stream()")
         .def_property_readonly(
+            "host",
+            [](std::shared_ptr<gko::HipExecutor> self)
+                -> std::shared_ptr<gko::Executor> { return self->get_host(); })
+        // deprecated alias, Ginkgo 2.0 renamed get_master() to get_host()
+        .def_property_readonly(
             "master",
             [](std::shared_ptr<gko::HipExecutor> self)
-                -> std::shared_ptr<gko::Executor>
-            // Hopefully there would be no problems with converting val to lval
-            { return self->get_master(); })
+                -> std::shared_ptr<gko::Executor> { return self->get_host(); })
         .def_property_readonly("device_id", &gko::HipExecutor::get_device_id)
         .def_static("get_num_devices", &gko::HipExecutor::get_num_devices);
 #endif
 #ifdef GINKGO_BUILD_SYCL
-    py::class_<gko::detail::ExecutorBase<gko::DpcppExecutor>, gko::Executor,
-               std::shared_ptr<gko::detail::ExecutorBase<gko::DpcppExecutor>>>(
-        root_module, "DpcppExecutorBase");
+    // Ginkgo 2.0 renamed DpcppExecutor to SyclExecutor. The Python class keeps
+    // the name DpcppExecutor and is additionally exported as SyclExecutor.
+    py::class_<gko::detail::ExecutorBase<gko::SyclExecutor>, gko::Executor,
+               std::shared_ptr<gko::detail::ExecutorBase<gko::SyclExecutor>>>(
+        root_module, "SyclExecutorBase");
 
-    py::class_<gko::DpcppExecutor,
-               gko::detail::ExecutorBase<gko::DpcppExecutor>,
-               std::shared_ptr<gko::DpcppExecutor>>(root_module,
-                                                    "DpcppExecutor")
-        .def(py::init([](int dev_id, std::shared_ptr<gko::Executor> master,
-                         std::string device_type,
-                         dpcpp_queue_property property) {
-                 return gko::DpcppExecutor::create(dev_id, master, device_type,
-                                                   property);
-             }),
-             // The first two are the deviation from the original library
-             py::arg_v("device_id", 0),
-             py::arg_v("master", gko::ReferenceExecutor::create(),
-                       "ReferenceExecutor()"),
-             py::arg_v("device_type", "all", "all"),
-             py::arg_v("dpcpp_queue_property", dpcpp_queue_property::in_order,
-                       "in_order"),
-             "The default arguments are:\n"
-             "    device_id: 0\n"
-             "    master: ReferenceExecutor()\n"
-             "    device_type: all\n"
-             "    dpcpp_queue_property: in_order")
-        .def_property_readonly(
-            "master",
-            [](std::shared_ptr<gko::DpcppExecutor> self)
-                -> std::shared_ptr<gko::Executor>
-            // Hopefully there would be no problems with converting val to lval
-            { return self->get_master(); })
-        .def_property_readonly("device_id", &gko::DpcppExecutor::get_device_id)
-        .def_static("get_num_devices", &gko::DpcppExecutor::get_num_devices);
+    auto sycl_exec =
+        py::class_<gko::SyclExecutor,
+                   gko::detail::ExecutorBase<gko::SyclExecutor>,
+                   std::shared_ptr<gko::SyclExecutor>>(root_module,
+                                                       "DpcppExecutor")
+            .def(py::init([](int dev_id, std::shared_ptr<gko::Executor> host,
+                             std::string device_type,
+                             sycl_queue_property property) {
+                     return gko::SyclExecutor::create(dev_id, host, device_type,
+                                                      property);
+                 }),
+                 // The first two are the deviation from the original library
+                 py::arg_v("device_id", 0),
+                 py::arg_v("master", gko::ReferenceExecutor::create(),
+                           "ReferenceExecutor()"),
+                 py::arg_v("device_type", "all", "all"),
+                 py::arg_v("dpcpp_queue_property",
+                           sycl_queue_property::in_order, "in_order"),
+                 "The default arguments are:\n"
+                 "    device_id: 0\n"
+                 "    master: ReferenceExecutor()\n"
+                 "    device_type: all\n"
+                 "    dpcpp_queue_property: in_order")
+            .def_property_readonly("host",
+                                   [](std::shared_ptr<gko::SyclExecutor> self)
+                                       -> std::shared_ptr<gko::Executor> {
+                                       return self->get_host();
+                                   })
+            .def_property_readonly("master",
+                                   [](std::shared_ptr<gko::SyclExecutor> self)
+                                       -> std::shared_ptr<gko::Executor> {
+                                       return self->get_host();
+                                   })
+            .def_property_readonly("device_id",
+                                   &gko::SyclExecutor::get_device_id)
+            .def_static("get_num_devices", &gko::SyclExecutor::get_num_devices);
+    root_module.attr("SyclExecutor") = sycl_exec;
 #endif
 }

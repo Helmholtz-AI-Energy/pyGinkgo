@@ -4,10 +4,13 @@
 
 #include "python.hpp"
 
+#include "utils.hpp"
+
 namespace py = pybind11;
 
 void init_array_all_types(py::module_ &);
 void init_dense_all_types(py::module_ &);
+void init_multivector_all_types(py::module_ &);
 void init_sparse_all_types(py::module_ &);
 void init_logger_all_types(py::module_ &);
 void init_gmres_all_types(py::module_ &);
@@ -42,16 +45,36 @@ PYBIND11_MODULE(pyGinkgoBindings, m)
         m, "LinOp")
         .def(
             "apply",
-            [](const gko::LinOp &m, std::shared_ptr<const gko::LinOp> b,
-               std::shared_ptr<gko::LinOp> x) { m.apply(b, x); },
+            [](const gko::LinOp &m, std::shared_ptr<gko::PolymorphicObject> b,
+               std::shared_ptr<gko::PolymorphicObject> x) {
+                apply_to_vectors(m, b, x);
+            },
             py::arg("b"), py::arg("x"),
             "Applies a linear operator to a vector (or a sequence of "
             "vectors).\n\n"
             "Performs the operation x = op(b), where op is this linear "
             "operator.\n\n"
-            "@param b  the input vector(s) on which the operator is applied\n"
-            "@param x  the output vector(s) where the result is stored\n\n"
-            "@return this");
+            "@param b  the input vector(s) on which the operator is applied "
+            "(dense matrix or multi-vector)\n"
+            "@param x  the output vector(s) where the result is stored "
+            "(dense matrix or multi-vector)");
+
+    // Ginkgo 2.0: vectors are no longer LinOps, they share the
+    // AbstractMultiVector interface instead.
+    py::class_<gko::AbstractMultiVector, gko::PolymorphicObject,
+               std::shared_ptr<gko::AbstractMultiVector>>(m,
+                                                          "AbstractMultiVector")
+        .def_property_readonly(
+            "shape",
+            [](const gko::AbstractMultiVector &v) {
+                auto size = v.get_size();
+                return py::make_tuple(size[0], size[1]);
+            },
+            "Returns the (global) dimension of the multi-vector.")
+        .def(
+            "fill",
+            [](gko::AbstractMultiVector &v, double value) { v.fill(value); },
+            py::arg("value"), "Fills the multi-vector with a given value");
 
     py::class_<gko::dim<2>>(m, "dim2")
         .def(py::init<unsigned long, unsigned long>())
@@ -68,6 +91,7 @@ PYBIND11_MODULE(pyGinkgoBindings, m)
         m.def_submodule("matrix", "Submodule for Ginkgos matrix type bindings");
 
     init_dense_all_types(module_matrix);
+    init_multivector_all_types(module_matrix);
     init_sparse_all_types(module_matrix);
 
     py::module_ module_logger =

@@ -101,3 +101,82 @@ std::string get_cuda_array_typestr()
     PYGKO_ADAPT_HF(_macro(half, int32));                                    \
     PYGKO_ADAPT_HF(_macro(half, int64));                                    \
     PYGKO_INSTANTIATE_FOR_EACH_NON_COMPLEX_VALUE_AND_INDEX_TYPE_BASE(_macro)
+
+
+/**
+ * Ginkgo 2.0 separates operators (LinOp) from vectors (AbstractMultiVector):
+ * LinOp::apply only accepts AbstractMultiVector arguments. The Python layer
+ * still uses `matrix::Dense` objects as vectors, so the helpers below turn a
+ * Python-side argument into an AbstractMultiVector:
+ *  - an AbstractMultiVector (MultiVector, distributed::Vector) is used as is,
+ *  - a matrix::Dense is wrapped in a zero-copy MultiVector view.
+ * The returned pointer keeps the view alive; the viewed Dense object must
+ * outlive it (it does, since the Python argument is alive for the call).
+ */
+inline std::shared_ptr<const gko::AbstractMultiVector> as_const_vector(
+    std::shared_ptr<gko::PolymorphicObject> obj, const char *name = "argument")
+{
+    if (!obj) {
+        throw py::type_error(std::string(name) + " must not be None");
+    }
+    if (auto vec = std::dynamic_pointer_cast<gko::AbstractMultiVector>(obj)) {
+        return vec;
+    }
+    std::shared_ptr<const gko::AbstractMultiVector> res;
+#define PYGKO_TRY_DENSE_CONST_VIEW(_vtype)                                    \
+    if (!res) {                                                               \
+        if (auto dense =                                                      \
+                std::dynamic_pointer_cast<gko::matrix::Dense<_vtype>>(obj)) { \
+            res = gko::share(dense->as_const_multivector_view());             \
+        }                                                                     \
+    }
+    PYGKO_INSTANTIATE_FOR_EACH_NON_COMPLEX_VALUE_TYPE(
+        PYGKO_TRY_DENSE_CONST_VIEW);
+#undef PYGKO_TRY_DENSE_CONST_VIEW
+    if (!res) {
+        throw py::type_error(std::string(name) +
+                             " must be a dense matrix or a (multi-)vector");
+    }
+    return res;
+}
+
+
+inline std::shared_ptr<gko::AbstractMultiVector> as_vector(
+    std::shared_ptr<gko::PolymorphicObject> obj, const char *name = "argument")
+{
+    if (!obj) {
+        throw py::type_error(std::string(name) + " must not be None");
+    }
+    if (auto vec = std::dynamic_pointer_cast<gko::AbstractMultiVector>(obj)) {
+        return vec;
+    }
+    std::shared_ptr<gko::AbstractMultiVector> res;
+#define PYGKO_TRY_DENSE_VIEW(_vtype)                                          \
+    if (!res) {                                                               \
+        if (auto dense =                                                      \
+                std::dynamic_pointer_cast<gko::matrix::Dense<_vtype>>(obj)) { \
+            res = gko::share(dense->as_multivector_view());                   \
+        }                                                                     \
+    }
+    PYGKO_INSTANTIATE_FOR_EACH_NON_COMPLEX_VALUE_TYPE(PYGKO_TRY_DENSE_VIEW);
+#undef PYGKO_TRY_DENSE_VIEW
+    if (!res) {
+        throw py::type_error(std::string(name) +
+                             " must be a dense matrix or a (multi-)vector");
+    }
+    return res;
+}
+
+
+/**
+ * Applies `op` to `b` and stores the result in `x`, where both `b` and `x`
+ * may be Dense matrices or (multi-)vectors (see as_vector).
+ */
+inline void apply_to_vectors(const gko::LinOp &op,
+                             std::shared_ptr<gko::PolymorphicObject> b,
+                             std::shared_ptr<gko::PolymorphicObject> x)
+{
+    auto b_vec = as_const_vector(std::move(b), "b");
+    auto x_vec = as_vector(std::move(x), "x");
+    op.apply(b_vec, x_vec);
+}

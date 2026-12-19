@@ -1,4 +1,5 @@
 # Version 0.1.0 (unreleased)
+- Port the bindings to the Ginkgo 2.0 interface: vectors are `AbstractMultiVector`s, `dense_*` objects are passed to `apply` as zero-copy `MultiVector` views, add `multivector_*` bindings, `ReferenceExecutor` no longer derives from `OmpExecutor`, `DpcppExecutor` wraps `SyclExecutor`
 - Fix Python setup for CI compatibility [#126](https://github.com/Helmholtz-AI-Energy/pyGinkgo/pull/126)
 - Add Ginkgo MPI bindings [#123](https://github.com/Helmholtz-AI-Energy/pyGinkgo/pull/123)
 - Add generic Python wrappers and tests [#113](https://github.com/Helmholtz-AI-Energy/pyGinkgo/pull/113)
