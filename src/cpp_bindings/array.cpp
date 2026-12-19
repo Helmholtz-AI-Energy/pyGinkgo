@@ -138,7 +138,7 @@ void init_array(py::module_ &module, const std::string typestr)
                 auto str = "pygko.base." + pyclass_name + " object of size ";
                 auto elems = arr.get_size();
                 str += std::to_string(elems);
-                if (arr.get_executor() == arr.get_executor()->get_master()) {
+                if (arr.get_executor() == arr.get_executor()->get_host()) {
                     str += " on host";
                     if (elems < 10) {
                         str += " [ ";

@@ -50,8 +50,10 @@ void init_direct(py::module_ &module_solver, const std::string value_type,
         .def(
             "apply",
             [](const gko::experimental::solver::Direct<ValueType, IndexType> &d,
-               std::shared_ptr<const gko::LinOp> b,
-               std::shared_ptr<gko::LinOp> x) { d.apply(b, x); },
+               std::shared_ptr<gko::PolymorphicObject> b,
+               std::shared_ptr<gko::PolymorphicObject> x) {
+                apply_to_vectors(d, b, x);
+            },
             "");
 }
 

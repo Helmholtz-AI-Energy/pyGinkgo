@@ -305,6 +305,24 @@ void init_matrix(py::module_ &module, const std::string matrix_type,
 
     if constexpr (std::is_same_v<MatrixType<ValueType, IndexType>,
                                  gko::matrix::Csr<ValueType, IndexType>>) {
+        // Ginkgo 2.0 removed Csr * Csr through LinOp::apply, the sparse
+        // matrix-matrix product is Csr::multiply instead.
+        cls.def(
+            "multiply",
+            [](const gko::matrix::Csr<ValueType, IndexType> &m,
+               std::shared_ptr<gko::matrix::Csr<ValueType, IndexType>> other) {
+                return gko::share(m.multiply(other));
+            },
+            py::arg("other"),
+            "Computes the sparse matrix product self @ other (SpGEMM) and "
+            "returns it as a new Csr matrix.");
+        cls.def(
+            "__matmul__",
+            [](const gko::matrix::Csr<ValueType, IndexType> &m,
+               std::shared_ptr<gko::matrix::Csr<ValueType, IndexType>> other) {
+                return gko::share(m.multiply(other));
+            },
+            py::is_operator());
         cls.def_property_readonly(
             "indices",
             py::cpp_function(

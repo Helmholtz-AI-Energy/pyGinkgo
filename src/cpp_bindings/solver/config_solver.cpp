@@ -44,8 +44,8 @@ std::shared_ptr<gko::LinOp> config_solver(std::shared_ptr<gko::Executor> exec,
 template <typename ValueType>
 std::shared_ptr<const gko::log::Convergence<ValueType>> config_solve(
     std::shared_ptr<gko::Executor> exec, std::shared_ptr<gko::LinOp> A,
-    std::shared_ptr<gko::LinOp> b, std::shared_ptr<gko::LinOp> x,
-    std::string json)
+    std::shared_ptr<gko::PolymorphicObject> b,
+    std::shared_ptr<gko::PolymorphicObject> x, std::string json)
 {
     // Create solver
     auto solver = config_solver<ValueType>(exec, A, json);
@@ -55,7 +55,7 @@ std::shared_ptr<const gko::log::Convergence<ValueType>> config_solve(
         gko::log::Convergence<ValueType>::create();
     solver->add_logger(logger);
 
-    solver->apply(b, x);
+    apply_to_vectors(*solver, b, x);
 
     return logger;
 }

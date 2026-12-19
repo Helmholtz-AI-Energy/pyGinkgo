@@ -22,12 +22,13 @@ void init_logger(py::module_ &logger_module, const std::string value_type)
         .def(
             "get_residual_norm",
             [](gko::log::Convergence<ValueType> &o) {
-                auto res_norm = gko::as<gko::matrix::Dense<ValueType>>(
-                    o.get_residual_norm());
-                auto res_norm_host = gko::matrix::Dense<ValueType>::create(
-                    res_norm->get_executor()->get_master(), gko::dim<2>{1});
-                res_norm_host->copy_from(res_norm);
-                return res_norm_host->at(0);
+                // Ginkgo 2.0 stores the residual norm as a MultiVector
+                using norm_type =
+                    gko::matrix::MultiVector<gko::remove_complex<ValueType>>;
+                auto res_norm = gko::as<norm_type>(o.get_residual_norm());
+                auto res_norm_host =
+                    res_norm->clone(res_norm->get_executor()->get_host());
+                return res_norm_host->at(0, 0);
             },
             "Returns the residual norm")
         .def("get_num_iterations",

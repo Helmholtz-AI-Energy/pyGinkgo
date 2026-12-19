@@ -73,10 +73,10 @@ void init_cg(py::module_ &module_solver, const std::string value_type)
         .def(
             "apply",
             [=](gko::solver::Cg<ValueType> &d,
-                std::shared_ptr<const gko::LinOp> b,
-                std::shared_ptr<gko::LinOp> x) {
+                std::shared_ptr<gko::PolymorphicObject> b,
+                std::shared_ptr<gko::PolymorphicObject> x) {
                 auto logger = initialize_logger(d);
-                d.apply(b, x);
+                apply_to_vectors(d, b, x);
                 return std::make_tuple(logger, x);
             },
             py::arg("b"), py::arg("x"),

@@ -6,6 +6,7 @@ set(PYGINKGO_CPP_SOURCES
     ${PROJECT_SOURCE_DIR}/src/cpp_bindings/python.cpp
     ${PROJECT_SOURCE_DIR}/src/cpp_bindings/array.cpp
     ${PROJECT_SOURCE_DIR}/src/cpp_bindings/dense.cpp
+    ${PROJECT_SOURCE_DIR}/src/cpp_bindings/multivector.cpp
     ${PROJECT_SOURCE_DIR}/src/cpp_bindings/dpcpp_queue_property.cpp
     ${PROJECT_SOURCE_DIR}/src/cpp_bindings/matrix.cpp
     ${PROJECT_SOURCE_DIR}/src/cpp_bindings/memory.cpp

@@ -23,7 +23,7 @@ void init_dense(py::module_ &module_matrix, const std::string typestr)
         auto elems =
             (info.ndim == 1) ? info.shape[0] : info.shape[0] * info.shape[1];
 
-        auto view = gko::array<ValueType>::view(exec->get_master(), elems,
+        auto view = gko::array<ValueType>::view(exec->get_host(), elems,
                                                 (ValueType *)info.ptr);
 
         auto rows = info.shape[0];
@@ -186,12 +186,14 @@ void init_dense(py::module_ &module_matrix, const std::string typestr)
                 auto str = "pygko.matrix." + pyclass_name + " object of size ";
                 auto elems = o.get_num_stored_elements();
                 str += std::to_string(elems);
-                if (o.get_executor() == o.get_executor()->get_master()) {
+                if (o.get_executor() == o.get_executor()->get_host()) {
                     str += " on host";
                     if (elems < 10) {
                         str += " [ ";
-                        for (int i = 0; i < elems; i++) {
-                            str += std::to_string(o.at(i));
+                        const auto cols = o.get_size()[1];
+                        const auto n = o.get_size()[0] * cols;
+                        for (size_t i = 0; i < n; i++) {
+                            str += std::to_string(o.at(i / cols, i % cols));
                             str += " ";
                         }
                         str += " ] ";
@@ -201,16 +203,11 @@ void init_dense(py::module_ &module_matrix, const std::string typestr)
             })
         .def("copy_to_host",
              [](gko::matrix::Dense<ValueType> &m) {
-                 auto host_exec = m.get_executor()->get_master();
+                 auto host_exec = m.get_executor()->get_host();
                  std::cout << __FILE__ << "Warning creating a copy of dense\n";
-                 if (m.get_executor() != host_exec) {
-                     auto host_dense = gko::share(
-                         gko::matrix::Dense<ValueType>::create(host_exec));
-                     host_dense->operator=(m);
-                     return host_dense;
-                 } else {
-                     return std::make_shared<gko::matrix::Dense<ValueType>>(m);
-                 }
+                 // Ginkgo 2.0 removed copy construction/assignment of
+                 // matrices, clone onto the host executor instead.
+                 return gko::share(m.clone(host_exec));
              })
         .def(
             "T",
@@ -236,7 +233,7 @@ void init_dense(py::module_ &module_matrix, const std::string typestr)
             size_t dim = (m.get_stride() == 1) ? 1 : 2;
 
             ValueType *buffer_ptr = nullptr;
-            if (m.get_executor() != m.get_executor()->get_master()) {
+            if (m.get_executor() != m.get_executor()->get_host()) {
                 GKO_NOT_IMPLEMENTED;
             }
             buffer_ptr = m.get_values();
@@ -272,41 +269,73 @@ void init_dense(py::module_ &module_matrix, const std::string typestr)
         .def(
             "apply",
             [](const gko::matrix::Dense<ValueType> &d,
-               std::shared_ptr<const gko::LinOp> b,
-               std::shared_ptr<gko::LinOp> x) { d.apply(b, x); },
-            "")
+               std::shared_ptr<gko::PolymorphicObject> b,
+               std::shared_ptr<gko::PolymorphicObject> x) {
+                apply_to_vectors(d, b, x);
+            },
+            py::arg("b"), py::arg("x"),
+            "Computes x = self * b, b and x can be dense matrices or "
+            "multi-vectors.")
+        // Ginkgo 2.0 moved the BLAS-1 operations from Dense to MultiVector,
+        // so they are applied through a zero-copy MultiVector view.
         .def("scale",
              [](gko::matrix::Dense<ValueType> &m, ValueType s) {
-                 auto o = gko::matrix::Dense<ValueType>::create(
+                 auto o = gko::matrix::MultiVector<ValueType>::create(
                      m.get_executor(), gko::dim<2>(1, 1));
                  o->fill(s);
-                 m.scale(o);
+                 m.as_multivector_view()->scale(o);
              })
         .def("inv_scale",
              [](gko::matrix::Dense<ValueType> &m, ValueType s) {
-                 auto o = gko::matrix::Dense<ValueType>::create(
+                 auto o = gko::matrix::MultiVector<ValueType>::create(
                      m.get_executor(), gko::dim<2>(1, 1));
                  o->fill(s);
-                 m.inv_scale(o);
+                 m.as_multivector_view()->inv_scale(o);
              })
         .def(
             "add_scaled",
             [](gko::matrix::Dense<ValueType> &self,
-               std::shared_ptr<gko::LinOp> alpha,
-               std::shared_ptr<gko::LinOp> b) { self.add_scaled(alpha, b); },
+               std::shared_ptr<gko::PolymorphicObject> alpha,
+               std::shared_ptr<gko::PolymorphicObject> b) {
+                self.as_multivector_view()->add_scaled(
+                    as_const_vector(alpha, "alpha"), as_const_vector(b, "b"));
+            },
             py::arg("alpha"), py::arg("b"),
             "Adds `b` scaled by `alpha` to the matrix (aka: BLAS axpy).")
         .def(
             "sub_scaled",
             [](gko::matrix::Dense<ValueType> &self,
-               std::shared_ptr<gko::LinOp> alpha,
-               std::shared_ptr<gko::LinOp> b) { self.sub_scaled(alpha, b); },
+               std::shared_ptr<gko::PolymorphicObject> alpha,
+               std::shared_ptr<gko::PolymorphicObject> b) {
+                self.as_multivector_view()->sub_scaled(
+                    as_const_vector(alpha, "alpha"), as_const_vector(b, "b"));
+            },
             py::arg("alpha"), py::arg("b"),
             "Subtracts `b` scaled by `alpha` from the matrix (aka: BLAS axpy).")
-        .def("at",
-             py::overload_cast<size_t>(&gko::matrix::Dense<ValueType>::at,
-                                       py::const_),
-             "Returns an element using linearized index.")
+        .def(
+            "multiply",
+            [](const gko::matrix::Dense<ValueType> &m,
+               std::shared_ptr<gko::matrix::Dense<ValueType>> other) {
+                return gko::share(m.multiply(other));
+            },
+            py::arg("other"),
+            "Computes the dense matrix product self @ other and returns it as "
+            "a new dense matrix.")
+        .def(
+            "as_multivector",
+            [](gko::matrix::Dense<ValueType> &m) {
+                return gko::share(m.as_multivector_view());
+            },
+            py::keep_alive<0, 1>(),
+            "Returns a zero-copy MultiVector view of this dense matrix.")
+        .def(
+            "at",
+            [](const gko::matrix::Dense<ValueType> &m, size_t idx) {
+                // Dense::at(idx) was removed in Ginkgo 2.0
+                const auto cols = m.get_size()[1];
+                return m.at(idx / cols, idx % cols);
+            },
+            "Returns an element using linearized index.")
         .def("fill", &gko::matrix::Dense<ValueType>::fill,
              "Fills the matrix with a given value")
         .def("at",
@@ -394,11 +423,7 @@ void init_dense(py::module_ &module_matrix, const std::string typestr)
                             static_cast<dim_type>(cols)},
                 view, stride);
             // Create an owning copy
-            auto result = gko::share(gko::matrix::Dense<ValueType>::create(
-                exec, gko::dim<2>{static_cast<dim_type>(rows),
-                                  static_cast<dim_type>(cols)}));
-            result->operator=(*source);
-            return result;
+            return gko::share(source->clone());
         },
         py::arg("exec"), py::arg("ptr"), py::arg("rows"), py::arg("cols"),
         py::arg("stride"),
